@@ -3,6 +3,7 @@ package com.jshubhamstore.userauthservice.advices;
 import com.jshubhamstore.userauthservice.dtos.CustomExceptionDto;
 import com.jshubhamstore.userauthservice.exceptions.PasswordMismatchException;
 import com.jshubhamstore.userauthservice.exceptions.TokenInvalidException;
+import io.jsonwebtoken.JwtException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ControllerAdvice;
@@ -24,6 +25,13 @@ public class UserAuthServiceExceptionHandler {
         exceptionDto.setMessage(exception.getMessage());
         return new ResponseEntity<>(exceptionDto,
                 HttpStatus.UNAUTHORIZED);
+    }
+
+    @ExceptionHandler({JwtException.class, IllegalArgumentException.class})
+    public ResponseEntity<String> handleJwtTokenInvalidationExceptions(JwtException jwtException,
+                                                                       IllegalArgumentException illegalArgumentException){
+        String exceptionMessage = jwtException.getMessage() + illegalArgumentException.getMessage();
+        return new ResponseEntity<>(exceptionMessage, HttpStatus.UNAUTHORIZED);
     }
 
 }

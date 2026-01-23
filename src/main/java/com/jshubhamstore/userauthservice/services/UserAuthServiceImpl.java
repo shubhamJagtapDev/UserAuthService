@@ -7,27 +7,34 @@ import com.jshubhamstore.userauthservice.models.Token;
 import com.jshubhamstore.userauthservice.models.User;
 import com.jshubhamstore.userauthservice.repositories.TokenRepository;
 import com.jshubhamstore.userauthservice.repositories.UserRepository;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.JwtParser;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.MacAlgorithm;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.util.Calendar;
-import java.util.Date;
-import java.util.Optional;
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
 
 @Service
 public class UserAuthServiceImpl implements UserAuthService {
     private final UserRepository userRepository;
     private final TokenRepository tokenRepository;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final SecretKey jwths256macAlgorithmSigningSecretKey;
 
     @Autowired
     public UserAuthServiceImpl(UserRepository userRepository,
-                               BCryptPasswordEncoder encoder, TokenRepository tokenRepository) {
+                               BCryptPasswordEncoder encoder, TokenRepository tokenRepository, SecretKey jwths256macAlgorithmSigningSecretKey) {
         this.userRepository = userRepository;
         this.passwordEncoder = encoder;
         this.tokenRepository = tokenRepository;
+        this.jwths256macAlgorithmSigningSecretKey = jwths256macAlgorithmSigningSecretKey;
     }
 
     @Override
@@ -67,29 +74,54 @@ public class UserAuthServiceImpl implements UserAuthService {
         Token token = new Token();
         token.setUser(user);
 
-        // random alphanumeric string with 128 length
-        token.setTokenValue(RandomStringUtils.randomAlphanumeric(128));
+        // Generate a JWT Token using JJWT library -> Created a bean for Secret Key for the signature algo
+        // in SecurityConfig file
 
-        // setting the expiry date
         Calendar calendar = Calendar.getInstance();
         calendar.add(Calendar.DAY_OF_YEAR, 30);
         Date expiryDateAfter30Days = calendar.getTime();
-        token.setExpiryAt(expiryDateAfter30Days);
-        token.setState(State.ACTIVE);
+        Long expiryDateInEpochTime = expiryDateAfter30Days.getTime();
 
+        // Create the payload using user details
+        Map<String, Object> payloadClaims = new HashMap<>();
+        payloadClaims.put("iss", "jshubhamstore.com");
+        payloadClaims.put("userId", user.getId().toString());
+        payloadClaims.put("exp", expiryDateInEpochTime);
+        payloadClaims.put("roles", user.getRoles());
+
+        String jwtTokenString = Jwts.builder()
+                .claims(payloadClaims)
+                .signWith(jwths256macAlgorithmSigningSecretKey)
+                .compact();
+        token.setTokenValue(jwtTokenString);
+        token.setExpiryAt(expiryDateAfter30Days);
+        // Todo Create a UserSession table for store more details for this created token
+        // Info like Session is active on MacBook Pro -> Chrome -> userId ->Token
         // save token in db
         return tokenRepository.save(token);
     }
 
     @Override
     public User validateToken(String tokenValue) throws  TokenInvalidException{
-        Optional<Token> optionalToken = tokenRepository.findTokenByTokenValueAndExpiryAtGreaterThanEqual(tokenValue, new Date());
-        if(optionalToken.isEmpty()) {
-            // invalid token
-            throw new TokenInvalidException("Token Validation failed, invalid token passed");
+
+        JwtParser jwtParser = Jwts.parser()
+                .verifyWith(jwths256macAlgorithmSigningSecretKey).build();
+
+        // If token is invalid or tampered the jwt parsing exceptions are capture in controller advices
+        Claims parsedClaims = jwtParser.parseSignedClaims(tokenValue).getPayload();
+
+        Long expiryDate =  (Long) parsedClaims.get(Claims.EXPIRATION);
+        Long currentDate = Calendar.getInstance().getTime().getTime();
+
+        if(expiryDate < currentDate) {
+            // Token is invalid
+            throw new TokenInvalidException("Invalid JWT Token. Token has been expired.");
         }
 
-        return optionalToken.get().getUser();
+        String userId = (String) parsedClaims.get("userId");
+        Optional<User> optionalUser = userRepository.findById(Long.valueOf(userId));
+
+        return optionalUser.orElse(null);
     }
 
     @Override
