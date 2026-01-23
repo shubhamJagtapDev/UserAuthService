@@ -37,7 +37,6 @@ public class AuthController {
 
     @PostMapping("/validate")
     public ResponseEntity<TokenValidationResponseDto> validateToken(@RequestBody TokenDto validateTokenDto) throws TokenInvalidException {
-        System.out.println("validating token");
         User user = userAuthService.validateToken(validateTokenDto.getTokenValue());
         return ResponseEntity.ok(TokenValidationResponseDto.from(user));
     }
